@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ArchiAI Studio — AI Housing Plan & Cost Estimator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <header class="border-b border-slate-800 bg-slate-900 px-6 py-4 flex items-center justify-between">
+    <div>
+      <h1 class="text-xl font-bold text-sky-400">ArchiAI Studio</h1>
+      <p class="text-xs text-slate-400">AI Housing Plan, BOM & Room-Size Estimator</p>
+    </div>
+    <span id="status-badge" class="text-xs px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+      Ready
+    </span>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+      <h2 class="text-sm font-semibold uppercase tracking-wider text-sky-400">House Specs</h2>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Description</label>
+        <textarea id="prompt-input" rows="3" placeholder="3-bedroom modern bungalow with open kitchen and courtyard"
+          class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"></textarea>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Bedrooms</label>
+          <input id="bedrooms-input" type="number" min="1" max="10" value="3"
+            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Bathrooms</label>
+          <input id="bathrooms-input" type="number" min="1" max="8" value="2"
+            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Target Area (m²)</label>
+        <input id="area-input" type="number" min="20" max="2000" value="140"
+          class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+      </div>
+      <button id="generate-btn"
+        class="w-full bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 rounded-lg text-sm transition">
+        Generate Plan
+      </button>
+    </section>
+
+    <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col gap-4">
+      <h2 id="plan-title" class="text-lg font-semibold text-white">Floor Plan Output</h2>
+      <div id="rooms-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="p-4 rounded-lg bg-slate-800/60 border border-slate-700 text-xs text-slate-400">
+          Fill in your specs and click Generate Plan.
+        </div>
+      </div>
+      <pre id="bom-output" class="bg-slate-950 border border-slate-800 rounded-lg p-4 text-xs text-emerald-300 overflow-x-auto"></pre>
+    </section>
+  </main>
+
+  <script>
+    const generateBtn = document.getElementById("generate-btn");
+    const roomsGrid = document.getElementById("rooms-grid");
+    const planTitle = document.getElementById("plan-title");
+    const bomOutput = document.getElementById("bom-output");
+    const statusBadge = document.getElementById("status-badge");
+
+    generateBtn.addEventListener("click", async () => {
+      const prompt = document.getElementById("prompt-input").value.trim() || "Modern family house";
+      const bedrooms = Number(document.getElementById("bedrooms-input").value || 3);
+      const bathrooms = Number(document.getElementById("bathrooms-input").value || 2);
+      const total_area = Number(document.getElementById("area-input").value || 140);
+
+      generateBtn.disabled = true;
+      generateBtn.textContent = "Generating...";
+      statusBadge.textContent = "Generating...";
+
+      try {
+        const res = await fetch("/api/v1/generate-plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, bedrooms, bathrooms, total_area })
+        });
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.detail || "Generation failed");
+
+        const plan = result.data || {};
+        planTitle.textContent = plan.plan_name || "Generated Plan";
+
+        const rooms = Array.isArray(plan.rooms) ? plan.rooms : [];
+        roomsGrid.innerHTML = rooms.map(r => {
+          const w = Number(r.width || 0);
+          const h = Number(r.height || 0);
+          return `
+            <div class="p-3.5 rounded-lg bg-slate-800 border border-slate-700">
+              <div class="font-semibold text-sm text-white">${r.name || "Room"}</div>
+              <div class="text-xs text-slate-400 mt-1">
+                ${r.type || "room"} • ${w}m × ${h}m (${(w * h).toFixed(1)} m²)
+              </div>
+              <div class="text-[11px] text-slate-500 mt-1 font-mono">Pos: (${r.x ?? 0}, ${r.y ?? 0})</div>
+            </div>
+          `;
+        }).join("") || '<div class="text-xs text-slate-400">No rooms returned.</div>';
+
+        bomOutput.textContent = JSON.stringify(result.analysis || {}, null, 2);
+        statusBadge.textContent = "Done";
+      } catch (err) {
+        statusBadge.textContent = "Error";
+        bomOutput.textContent = "Error: " + err.message;
+      } finally {
+        generateBtn.disabled = false;
+        generateBtn.textContent = "Generate Plan";
+      }
+    });
+  </script>
+</body>
+</html>
